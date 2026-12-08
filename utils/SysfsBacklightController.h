@@ -19,6 +19,7 @@
 #include <android-base/thread_annotations.h>
 
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -29,6 +30,7 @@
 
 #include "utils/BacklightController.h"
 #include "utils/BacklightFileInterface.h"
+#include "utils/fd.h"
 
 namespace android::drm_hwcomposer {
 
@@ -42,11 +44,14 @@ class SysfsBacklightController : public BacklightController {
   // CreateInstanceFromName to create a controller for that backlight.
   static auto EnumerateBacklights() -> std::set<std::string>;
 
+  using FenceWaitFn = std::function<int(int, int)>;
+
   // Creates a controller for the backlight with the given name. Returns nullptr
   // if the backlight could not be found or initialized.
   static auto CreateInstanceFromName(
       const std::string &name,
-      std::unique_ptr<BacklightFileInterface> file_intf = nullptr)
+      std::unique_ptr<BacklightFileInterface> file_intf = nullptr,
+      FenceWaitFn fence_wait = nullptr)
       -> std::unique_ptr<SysfsBacklightController>;
 
   SysfsBacklightController(const SysfsBacklightController &) = delete;
@@ -54,7 +59,10 @@ class SysfsBacklightController : public BacklightController {
       delete;
 
   // Enqueues an asynchronous sysfs brightness update on the worker thread.
-  bool SetBrightness(std::optional<float> brightness) override;
+  // When present_fence is valid, the worker waits for it before writing sysfs.
+  using BacklightController::SetBrightness;
+  bool SetBrightness(std::optional<float> brightness,
+                     SharedFd present_fence) override;
   void Flush();
   auto GetName() const -> std::string override {
     return name_;
@@ -63,17 +71,20 @@ class SysfsBacklightController : public BacklightController {
  private:
   struct PendingRequest {
     std::optional<float> brightness;
+    SharedFd present_fence;
   };
 
   SysfsBacklightController(std::string name, std::string path, bool powered,
                            float max, bool hw_handles_encoding,
-                           std::unique_ptr<BacklightFileInterface> file_intf)
+                           std::unique_ptr<BacklightFileInterface> file_intf,
+                           FenceWaitFn fence_wait)
       : name_(std::move(name)),
         sysfs_path_(std::move(path)),
         powered_(powered),
         max_(max),
         hw_handles_encoding_(hw_handles_encoding),
         file_intf_(std::move(file_intf)),
+        fence_wait_(std::move(fence_wait)),
         worker_thread_(&SysfsBacklightController::WorkerLoop, this) {
   }
 
@@ -86,6 +97,7 @@ class SysfsBacklightController : public BacklightController {
   float max_;
   bool hw_handles_encoding_;
   std::unique_ptr<BacklightFileInterface> file_intf_;
+  FenceWaitFn fence_wait_;
 
   std::mutex mutex_;
   std::condition_variable cv_;

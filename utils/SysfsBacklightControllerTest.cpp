@@ -15,6 +15,8 @@
  */
 
 #include <gtest/gtest.h>
+
+#include <android-base/file.h>
 #include <linux/fb.h>
 
 #include <condition_variable>
@@ -31,6 +33,7 @@
 #include "utils/ColorUtil.h"
 #include "utils/SysfsBacklightController.h"
 #include "utils/TestUtils.h"
+#include "utils/fd.h"
 
 namespace android::drm_hwcomposer {
 
@@ -168,9 +171,10 @@ class TestBacklightFileInterface : public BacklightFileInterface {
 };
 
 struct TestSysfsBacklightController {
-  TestSysfsBacklightController(const std::string &name, bool powered,
-                               int max_brightness, int brightness,
-                               bool hw_handles_encoding) {
+  TestSysfsBacklightController(
+      const std::string &name, bool powered, int max_brightness, int brightness,
+      bool hw_handles_encoding,
+      SysfsBacklightController::FenceWaitFn fence_wait = nullptr) {
     std::string path = "/sys/class/backlight/" + name;
 
     fake = std::make_shared<
@@ -187,7 +191,8 @@ struct TestSysfsBacklightController {
     bl = SysfsBacklightController::
         CreateInstanceFromName(name,
                                std::make_unique<TestBacklightFileInterface>(
-                                   fake));
+                                   fake),
+                               std::move(fence_wait));
   }
 
   std::unique_ptr<SysfsBacklightController> bl;
@@ -460,6 +465,113 @@ TEST_F(SysfsBacklightControllerTest,
   ASSERT_EQ(history.size(), 2U);
   EXPECT_EQ(history[0], "1000");
   EXPECT_EQ(history[1], "7500");
+}
+
+namespace {
+
+struct BlockingFenceWait {
+  std::mutex mutex;
+  std::condition_variable cv;
+  bool entered = false;
+  bool released = false;
+  int waited_fd = -1;
+
+  SysfsBacklightController::FenceWaitFn Callback() {
+    return [this](int fd, int /*timeout_ms*/) {
+      std::unique_lock lock(mutex);
+      waited_fd = fd;
+      entered = true;
+      cv.notify_all();
+      cv.wait(lock, [this]() { return released; });
+      return 0;
+    };
+  }
+
+  void WaitUntilEntered() {
+    std::unique_lock lock(mutex);
+    cv.wait(lock, [this]() { return entered; });
+  }
+
+  void Release() {
+    {
+      std::scoped_lock lock(mutex);
+      released = true;
+    }
+    cv.notify_all();
+  }
+};
+
+SharedFd MakeDummyFence() {
+  TemporaryFile tf;
+  return MakeSharedFd(tf.release());
+}
+
+}  // namespace
+
+TEST_F(SysfsBacklightControllerTest, WaitsForPresentFenceBeforeWritingSysfs) {
+  static constexpr int kMaxBrightness = 10000;
+  static constexpr float kTargetBrightness = 0.5F;
+  BlockingFenceWait waiter;
+  TestSysfsBacklightController bl("bl-0", true, kMaxBrightness, 0, true,
+                                  waiter.Callback());
+  ASSERT_NE(bl.bl, nullptr);
+  ASSERT_NE(bl.fake, nullptr);
+
+  SharedFd fence = MakeDummyFence();
+  ASSERT_TRUE(fence);
+
+  EXPECT_TRUE(bl.bl->SetBrightness(kTargetBrightness, fence));
+  waiter.WaitUntilEntered();
+  EXPECT_EQ(waiter.waited_fd, *fence);
+  EXPECT_EQ(bl.fake->BrightnessVal(), "0");
+
+  waiter.Release();
+  bl.bl->Flush();
+  EXPECT_EQ(bl.fake->BrightnessVal(), "5000");
+}
+
+TEST_F(SysfsBacklightControllerTest,
+       DropsStaleRequestSupersededWhileWaitingOnPresentFence) {
+  static constexpr int kMaxBrightness = 10000;
+  static constexpr float kStaleBrightness = 0.25F;
+  static constexpr float kLatestBrightness = 0.75F;
+  BlockingFenceWait waiter;
+  TestSysfsBacklightController bl("bl-0", true, kMaxBrightness, 0, true,
+                                  waiter.Callback());
+  ASSERT_NE(bl.bl, nullptr);
+  ASSERT_NE(bl.fake, nullptr);
+
+  SharedFd fence = MakeDummyFence();
+  ASSERT_TRUE(fence);
+
+  EXPECT_TRUE(bl.bl->SetBrightness(kStaleBrightness, fence));
+  waiter.WaitUntilEntered();
+  EXPECT_TRUE(bl.bl->SetBrightness(kLatestBrightness));
+
+  waiter.Release();
+  bl.bl->Flush();
+  const auto history = bl.fake->BrightnessHistory();
+  ASSERT_EQ(history.size(), 1U);
+  EXPECT_EQ(history[0], "7500");
+}
+
+TEST_F(SysfsBacklightControllerTest,
+       AppliesBrightnessWhenPresentFenceWaitFails) {
+  static constexpr int kMaxBrightness = 10000;
+  static constexpr float kTargetBrightness = 0.5F;
+  TestSysfsBacklightController bl("bl-0", true, kMaxBrightness, 0, true,
+                                  [](int /*fd*/, int /*timeout_ms*/) {
+                                    return -1;
+                                  });
+  ASSERT_NE(bl.bl, nullptr);
+  ASSERT_NE(bl.fake, nullptr);
+
+  SharedFd fence = MakeDummyFence();
+  ASSERT_TRUE(fence);
+
+  EXPECT_TRUE(bl.bl->SetBrightness(kTargetBrightness, fence));
+  bl.bl->Flush();
+  EXPECT_EQ(bl.fake->BrightnessVal(), "5000");
 }
 
 }  // namespace android::drm_hwcomposer

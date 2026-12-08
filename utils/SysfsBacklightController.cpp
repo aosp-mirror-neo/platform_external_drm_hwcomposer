@@ -25,6 +25,7 @@
 #include <cutils/trace.h>
 #include <dirent.h>
 #include <linux/fb.h>
+#include <sync/sync.h>
 #include <utils/Trace.h>
 
 #include <cerrno>
@@ -40,6 +41,7 @@
 #include <utility>
 
 #include "utils/BacklightFileInterface.h"
+#include "utils/fd.h"
 #include "utils/log.h"
 
 // NOLINTNEXTLINE(cert-err58-cpp,warnings-as-errors)
@@ -83,10 +85,13 @@ auto SysfsBacklightController::EnumerateBacklights() -> std::set<std::string> {
 }
 
 auto SysfsBacklightController::CreateInstanceFromName(
-    const std::string &name, std::unique_ptr<BacklightFileInterface> file_intf)
-    -> std::unique_ptr<SysfsBacklightController> {
+    const std::string &name, std::unique_ptr<BacklightFileInterface> file_intf,
+    FenceWaitFn fence_wait) -> std::unique_ptr<SysfsBacklightController> {
   if (!file_intf) {
     file_intf = std::make_unique<FsBacklightFileInterface>();
+  }
+  if (!fence_wait) {
+    fence_wait = sync_wait;
   }
 
   std::ostringstream path;
@@ -159,7 +164,8 @@ auto SysfsBacklightController::CreateInstanceFromName(
   return std::unique_ptr<SysfsBacklightController>(
       new SysfsBacklightController(name, path.str(), powered,
                                    static_cast<float>(max), hw_handles_encoding,
-                                   std::move(file_intf)));
+                                   std::move(file_intf),
+                                   std::move(fence_wait)));
 }
 
 SysfsBacklightController::~SysfsBacklightController() {
@@ -173,8 +179,8 @@ SysfsBacklightController::~SysfsBacklightController() {
   }
 }
 
-auto SysfsBacklightController::SetBrightness(std::optional<float> brightness)
-    -> bool {
+auto SysfsBacklightController::SetBrightness(std::optional<float> brightness,
+                                             SharedFd present_fence) -> bool {
   if (brightness.has_value() &&
       (std::isnan(*brightness) || *brightness < kMin || *brightness > kMax)) {
     ALOGE("Brightness value %f is out of range [%f, %f]", *brightness, kMin,
@@ -186,6 +192,7 @@ auto SysfsBacklightController::SetBrightness(std::optional<float> brightness)
     std::scoped_lock lock(mutex_);
     pending_request_ = PendingRequest{
         .brightness = brightness,
+        .present_fence = std::move(present_fence),
     };
   }
   cv_.notify_one();
@@ -223,7 +230,26 @@ void SysfsBacklightController::WorkerLoop() {
       worker_busy_ = true;
     }
 
-    ApplyBrightness(req.brightness);
+    bool superseded = false;
+    if (req.present_fence && *req.present_fence >= 0) {
+      // NOLINTNEXTLINE(misc-const-correctness)
+      ATRACE_NAME("WaitForBacklightPresentFence");
+      constexpr int kPresentFenceTimeoutMs = 100;
+      const int err = fence_wait_(*req.present_fence, kPresentFenceTimeoutMs);
+      if (err != 0) {
+        ALOGW("Backlight present fence sync_wait(fd=%d) failed: %d (errno=%d)",
+              *req.present_fence, err, errno);
+      }
+
+      std::scoped_lock pending_lock(mutex_);
+      // A newer brightness request arrived or shutdown started while waiting
+      // on the fence; skip writing this stale value.
+      superseded = stop_ || pending_request_.has_value();
+    }
+
+    if (!superseded) {
+      ApplyBrightness(req.brightness);
+    }
 
     {
       std::scoped_lock lock(mutex_);
