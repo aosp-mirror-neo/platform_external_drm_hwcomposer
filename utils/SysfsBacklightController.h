@@ -16,10 +16,15 @@
 
 #pragma once
 
+#include <android-base/thread_annotations.h>
+
+#include <condition_variable>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
+#include <thread>
 #include <utility>
 
 #include "utils/BacklightController.h"
@@ -31,7 +36,7 @@ namespace android::drm_hwcomposer {
 // at /sys/class/backlight/*
 class SysfsBacklightController : public BacklightController {
  public:
-  ~SysfsBacklightController() override = default;
+  ~SysfsBacklightController() override;
 
   // Returns a set of backlight names from sysfs. These names can be passed to
   // CreateInstanceFromName to create a controller for that backlight.
@@ -42,18 +47,24 @@ class SysfsBacklightController : public BacklightController {
   static auto CreateInstanceFromName(
       const std::string &name,
       std::unique_ptr<BacklightFileInterface> file_intf = nullptr)
-      -> std::unique_ptr<BacklightController>;
+      -> std::unique_ptr<SysfsBacklightController>;
 
   SysfsBacklightController(const SysfsBacklightController &) = delete;
   SysfsBacklightController &operator=(const SysfsBacklightController &) =
       delete;
 
+  // Enqueues an asynchronous sysfs brightness update on the worker thread.
   bool SetBrightness(std::optional<float> brightness) override;
+  void Flush();
   auto GetName() const -> std::string override {
     return name_;
   }
 
  private:
+  struct PendingRequest {
+    std::optional<float> brightness;
+  };
+
   SysfsBacklightController(std::string name, std::string path, bool powered,
                            float max, bool hw_handles_encoding,
                            std::unique_ptr<BacklightFileInterface> file_intf)
@@ -62,8 +73,12 @@ class SysfsBacklightController : public BacklightController {
         powered_(powered),
         max_(max),
         hw_handles_encoding_(hw_handles_encoding),
-        file_intf_(std::move(file_intf)) {
+        file_intf_(std::move(file_intf)),
+        worker_thread_(&SysfsBacklightController::WorkerLoop, this) {
   }
+
+  void WorkerLoop();
+  void ApplyBrightness(std::optional<float> brightness);
 
   std::string name_;
   std::string sysfs_path_;
@@ -71,6 +86,17 @@ class SysfsBacklightController : public BacklightController {
   float max_;
   bool hw_handles_encoding_;
   std::unique_ptr<BacklightFileInterface> file_intf_;
+
+  std::mutex mutex_;
+  std::condition_variable cv_;
+  std::condition_variable idle_cv_;
+  std::optional<PendingRequest> pending_request_ GUARDED_BY(mutex_);
+  bool worker_busy_ GUARDED_BY(mutex_) = false;
+  bool stop_ GUARDED_BY(mutex_) = false;
+
+  // Declared last so all members above are initialized before the worker
+  // starts.
+  std::thread worker_thread_;
 };
 
 }  // namespace android::drm_hwcomposer

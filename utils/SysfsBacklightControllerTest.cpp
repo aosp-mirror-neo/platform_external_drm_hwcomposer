@@ -17,11 +17,14 @@
 #include <gtest/gtest.h>
 #include <linux/fb.h>
 
+#include <condition_variable>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "utils/BacklightController.h"
 #include "utils/BacklightFileInterface.h"
@@ -48,6 +51,7 @@ class SysfsBacklightFileInterfaceFake {
 
   bool ReadFileToString(const std::string &path, std::string *content,
                         bool /* follow_symlinks */) {
+    std::scoped_lock lock(mutex_);
     std::filesystem::path fs_path(path);
     std::filesystem::path file = fs_path.filename().string();
     if (file == "bl_power") {
@@ -66,39 +70,73 @@ class SysfsBacklightFileInterfaceFake {
 
   bool WriteStringToFile(const std::string &content, const std::string &path,
                          bool /* follow_symlinks */) {
+    std::unique_lock lock(mutex_);
     std::filesystem::path fs_path(path);
     std::filesystem::path file = fs_path.filename().string();
     if (file == "bl_power") {
       power_val_ = content;
     } else if (file == "brightness") {
+      if (block_writes_) {
+        write_entered_ = true;
+        cv_.notify_all();
+        cv_.wait(lock, [this]() { return !block_writes_; });
+      }
       brightness_val_ = content;
+      brightness_history_.push_back(content);
     } else {
       return false;
     }
     return true;
   }
 
+  void SetBlockWrites(bool block) {
+    std::scoped_lock lock(mutex_);
+    block_writes_ = block;
+    if (!block) {
+      write_entered_ = false;
+    }
+    cv_.notify_all();
+  }
+
+  void WaitUntilWriteBlocked() {
+    std::unique_lock lock(mutex_);
+    cv_.wait(lock, [this]() { return write_entered_; });
+  }
+
   std::string Path() const {
     return path_;
   }
   std::string PowerVal() const {
+    std::scoped_lock lock(mutex_);
     return power_val_;
   }
   std::string MaxBrightnessVal() const {
+    std::scoped_lock lock(mutex_);
     return max_brightness_val_;
   }
   std::string BrightnessVal() const {
+    std::scoped_lock lock(mutex_);
     return brightness_val_;
   }
+  std::vector<std::string> BrightnessHistory() const {
+    std::scoped_lock lock(mutex_);
+    return brightness_history_;
+  }
   std::string ScaleVal() const {
+    std::scoped_lock lock(mutex_);
     return scale_val_;
   }
 
  private:
+  mutable std::mutex mutex_;
+  std::condition_variable cv_;
+  bool block_writes_ = false;
+  bool write_entered_ = false;
   std::string path_;
   std::string power_val_;
   std::string max_brightness_val_;
   std::string brightness_val_;
+  std::vector<std::string> brightness_history_;
   std::string scale_val_;
 };
 
@@ -152,7 +190,7 @@ struct TestSysfsBacklightController {
                                    fake));
   }
 
-  std::unique_ptr<BacklightController> bl;
+  std::unique_ptr<SysfsBacklightController> bl;
   std::shared_ptr<SysfsBacklightFileInterfaceFake> fake;
 };
 
@@ -168,6 +206,7 @@ TEST_F(SysfsBacklightControllerTest, TurnOnBacklight) {
   ASSERT_NE(bl.fake, nullptr);
 
   EXPECT_TRUE(bl.bl->SetBrightness(1.0F));
+  bl.bl->Flush();
   EXPECT_EQ(bl.fake->PowerVal(), std::to_string(FB_BLANK_UNBLANK));
   EXPECT_EQ(bl.fake->BrightnessVal(), bl.fake->MaxBrightnessVal());
 }
@@ -183,6 +222,7 @@ TEST_F(SysfsBacklightControllerTest, TurnOffBacklight) {
   ASSERT_NE(bl.fake, nullptr);
 
   EXPECT_TRUE(bl.bl->SetBrightness(std::nullopt));
+  bl.bl->Flush();
   EXPECT_EQ(bl.fake->PowerVal(), std::to_string(FB_BLANK_POWERDOWN));
 }
 
@@ -197,14 +237,17 @@ TEST_F(SysfsBacklightControllerTest, CycleBacklight) {
 
   // On
   EXPECT_TRUE(bl.bl->SetBrightness(1.0F));
+  bl.bl->Flush();
   EXPECT_EQ(bl.fake->PowerVal(), std::to_string(FB_BLANK_UNBLANK));
 
   // Off
   EXPECT_TRUE(bl.bl->SetBrightness(std::nullopt));
+  bl.bl->Flush();
   EXPECT_EQ(bl.fake->PowerVal(), std::to_string(FB_BLANK_POWERDOWN));
 
   // On
   EXPECT_TRUE(bl.bl->SetBrightness(1.0F));
+  bl.bl->Flush();
   EXPECT_EQ(bl.fake->PowerVal(), std::to_string(FB_BLANK_UNBLANK));
 }
 
@@ -220,6 +263,7 @@ TEST_F(SysfsBacklightControllerTest, TurnOnBacklightWithMinBrightness) {
   ASSERT_NE(bl.fake, nullptr);
 
   EXPECT_TRUE(bl.bl->SetBrightness(0.0F));
+  bl.bl->Flush();
   EXPECT_EQ(bl.fake->PowerVal(), std::to_string(FB_BLANK_UNBLANK));
   EXPECT_EQ(bl.fake->BrightnessVal(), "1");
 }
@@ -236,6 +280,7 @@ TEST_F(SysfsBacklightControllerTest, UpdateToZeroBrightness) {
   ASSERT_NE(bl.fake, nullptr);
 
   EXPECT_TRUE(bl.bl->SetBrightness(0.0F));
+  bl.bl->Flush();
   EXPECT_EQ(bl.fake->PowerVal(), std::to_string(FB_BLANK_UNBLANK));
   EXPECT_EQ(bl.fake->BrightnessVal(), "1");
 }
@@ -258,6 +303,7 @@ TEST_F(SysfsBacklightControllerTest, SmartHardware) {
   int step_size = kMaxBrightness / kStepNum;
   for (int i = 0; i <= kMaxBrightness; i += step_size) {
     EXPECT_TRUE(bl.bl->SetBrightness(static_cast<float>(i) / kMaxBrightness));
+    bl.bl->Flush();
     EXPECT_NEAR(std::stoi(bl.fake->BrightnessVal()), i, 1);
   }
 }
@@ -281,6 +327,7 @@ TEST_F(SysfsBacklightControllerTest, PassthroughHardware) {
   for (int i = 0; i <= kMaxBrightness; i += step_size) {
     float brightness = static_cast<float>(i) / kMaxBrightness;
     EXPECT_TRUE(bl.bl->SetBrightness(brightness));
+    bl.bl->Flush();
     float expected = BacklightController::HlgOetf(brightness) * kMaxBrightness;
     EXPECT_NEAR(std::stoi(bl.fake->BrightnessVal()), static_cast<int>(expected),
                 1);
@@ -320,6 +367,7 @@ TEST_F(SysfsBacklightControllerTest,
 
   ScopedTestProperty prop("vendor.hwc.drm.min_display_brightness", "0.1");
   EXPECT_TRUE(bl.bl->SetBrightness(ColorUtil::ScaleBrightnessIfNeeded(0.0F)));
+  bl.bl->Flush();
   // 0.0F scaled to 0.1F -> 1 + (10000 - 1) * 0.1 = 1000
   EXPECT_EQ(bl.fake->BrightnessVal(), "1000");
 }
@@ -338,6 +386,7 @@ TEST_F(SysfsBacklightControllerTest,
                  "true");
 
   EXPECT_TRUE(bl.bl->SetBrightness(ColorUtil::ScaleBrightnessIfNeeded(0.0F)));
+  bl.bl->Flush();
   EXPECT_EQ(bl.fake->BrightnessVal(), "1");
 }
 
@@ -356,6 +405,7 @@ TEST_F(SysfsBacklightControllerTest,
                  "true");
 
   EXPECT_TRUE(bl.bl->SetBrightness(ColorUtil::ScaleBrightnessIfNeeded(0.0F)));
+  bl.bl->Flush();
   // 0.0F scaled to 0.1F -> 1 + (10000 - 1) * 0.1 = 1000
   EXPECT_EQ(bl.fake->BrightnessVal(), "1000");
 }
@@ -375,8 +425,41 @@ TEST_F(SysfsBacklightControllerTest,
                  "true");
 
   EXPECT_TRUE(bl.bl->SetBrightness(ColorUtil::ScaleBrightnessIfNeeded(0.5F)));
+  bl.bl->Flush();
   // 0.5F scaled to 0.55F -> 1 + (10000 - 1) * 0.55 = 5500
   EXPECT_EQ(bl.fake->BrightnessVal(), "5500");
+}
+
+TEST_F(SysfsBacklightControllerTest,
+       CoalescesIntermediateUpdatesWhileSysfsWriteBlocked) {
+  static constexpr int kMaxBrightness = 10000;
+  static constexpr float kInitialBrightness = 0.1F;
+  static constexpr float kIntermediateBrightness1 = 0.25F;
+  static constexpr float kIntermediateBrightness2 = 0.5F;
+  static constexpr float kFinalBrightness = 0.75F;
+  TestSysfsBacklightController bl = TestSysfsBacklightController("bl-0", true,
+                                                                 kMaxBrightness,
+                                                                 0, true);
+  ASSERT_NE(bl.bl, nullptr);
+  ASSERT_NE(bl.fake, nullptr);
+
+  bl.fake->SetBlockWrites(true);
+  EXPECT_TRUE(bl.bl->SetBrightness(kInitialBrightness));
+  bl.fake->WaitUntilWriteBlocked();
+
+  // Enqueue multiple updates while the worker thread is blocked in sysfs I/O;
+  // callers return without blocking and only the latest value is written next.
+  EXPECT_TRUE(bl.bl->SetBrightness(kIntermediateBrightness1));
+  EXPECT_TRUE(bl.bl->SetBrightness(kIntermediateBrightness2));
+  EXPECT_TRUE(bl.bl->SetBrightness(kFinalBrightness));
+
+  bl.fake->SetBlockWrites(false);
+  bl.bl->Flush();
+
+  const auto history = bl.fake->BrightnessHistory();
+  ASSERT_EQ(history.size(), 2U);
+  EXPECT_EQ(history[0], "1000");
+  EXPECT_EQ(history[1], "7500");
 }
 
 }  // namespace android::drm_hwcomposer
