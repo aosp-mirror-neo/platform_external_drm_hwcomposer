@@ -19,10 +19,12 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <vector>
 
 #include <system/graphics-base-v1.0.h>
 
 #include "compositor/CompositionPlanner.h"
+#include "compositor/LayerData.h"
 
 namespace sdm {
 class SDMDisplayLayerBuilderIntf;
@@ -33,12 +35,9 @@ class SDMDisplaySettingsIntf;
 namespace android::drm_hwcomposer {
 
 enum class BufferSampleRange : int32_t;
-enum class CompositionType;
 enum class HwcColorspace : int32_t;
 class HwcWriteback;
-struct LayerData;
 class PrimeFdsSharedBase;
-enum class TransferFunction : int32_t;
 
 android_dataspace_t ReconstructDataspace(HwcColorspace colorspace,
                                          TransferFunction tf,
@@ -67,7 +66,7 @@ class SdmCompositionPlanner : public CompositionPlanner {
     std::weak_ptr<PrimeFdsSharedBase> last_buffer;
   };
 
-  void UpdateLayerMapping(const ICompositorDisplay& display);
+  void UpdateLayerMapping(const std::vector<const HwcLayer*>& hwc_layers);
   void UpdateReadbackBuffer(const ICompositorDisplay& display);
   void UpdateLayer(const HwcLayer* hwc_layer, CompositionType composition_type,
                    uint32_t z_order);
@@ -96,10 +95,12 @@ class SdmCompositionPlanner : public CompositionPlanner {
   void UpdateLayerSurfaceDamage(SDMLayerId sdm_layer_id,
                                 const LayerData& layer_data);
 
-  const HwcLayer* GetHwcLayer(SDMLayerId sdm_layer_id) const;
+  const HwcLayer* GetHwcLayer(
+      SDMLayerId sdm_layer_id,
+      const std::vector<const HwcLayer*>& hwc_layers) const;
 
   uint64_t sdm_display_id_;
-  std::map<const HwcLayer*, SdmLayerState> layer_mappings_;
+  std::map<ILayerId, SdmLayerState> layer_mappings_;
 
   sdm::SDMDisplayLayerBuilderIntf* layer_intf_;
   sdm::SDMDisplayDrawCycleIntf* draw_cycle_intf_;

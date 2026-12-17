@@ -188,16 +188,19 @@ SdmCompositionPlanner::~SdmCompositionPlanner() {
 
 auto SdmCompositionPlanner::ValidateDisplay(const ICompositorDisplay* display)
     -> ValidationResult {
+  const std::vector<const HwcLayer*> hwc_layers = display
+                                                      ->GetOrderLayersByZPos();
+
   // Create/destroy new/old layers and update the layer properties for each
   // layer.
-  UpdateLayerMapping(*display);
+  UpdateLayerMapping(hwc_layers);
 
   // Plumb each layer's properties into the corresponding SDM layers. Initialize
   // the composition_type_map with the composition type initially requested from
   // the client.
   CompositionPlanner::CompositionTypeMap composition_type_map;
   uint32_t next_z_order = 0;
-  for (const auto* layer : display->GetOrderLayersByZPos()) {
+  for (const auto* layer : hwc_layers) {
     CompositionType composition_type = layer->GetSfType();
     if (ForceClientComposition(display, layer)) {
       composition_type = CompositionType::kClient;
@@ -237,7 +240,8 @@ auto SdmCompositionPlanner::ValidateDisplay(const ICompositorDisplay* display)
     flatten_reason = FlattenReason::kValidateFailed;
     for (auto& [layer, composition_type] : composition_type_map) {
       composition_type = CompositionType::kClient;
-      if (auto it = layer_mappings_.find(layer); it != layer_mappings_.end()) {
+      if (auto it = layer_mappings_.find(layer->GetId());
+          it != layer_mappings_.end()) {
         UpdateCompositionType(it->second.id, CompositionType::kClient);
       }
     }
@@ -293,7 +297,7 @@ auto SdmCompositionPlanner::ValidateDisplay(const ICompositorDisplay* display)
         // Iterate through the changed_layers and update the CompositionTypeMap
         // with the corresponding changed_composition_type.
         for (uint32_t i = 0; i < num_changed_composition_types; i++) {
-          const auto* hwc_layer = GetHwcLayer(changed_layers[i]);
+          const auto* hwc_layer = GetHwcLayer(changed_layers[i], hwc_layers);
           if (hwc_layer == nullptr) {
             ALOGE("couldn't find hwc layer id for sdm layer id: %d",
                   static_cast<int>(changed_layers[i]));
@@ -341,7 +345,7 @@ auto SdmCompositionPlanner::ValidateDisplay(const ICompositorDisplay* display)
       if (display_error == sdm::kErrorNone) {
         // For each SDM layer id, find the corresponding HwcLayer.
         for (uint32_t i = 0; i < num_display_requests; i++) {
-          const auto* hwc_layer = GetHwcLayer(requested_layers[i]);
+          const auto* hwc_layer = GetHwcLayer(requested_layers[i], hwc_layers);
           if (hwc_layer == nullptr) {
             ALOGE("couldn't find hwc layer id for sdm layer id: %d",
                   static_cast<int>(requested_layers[i]));
@@ -415,13 +419,41 @@ auto SdmCompositionPlanner::ValidateDisplay(const ICompositorDisplay* display)
 }
 
 void SdmCompositionPlanner::UpdateLayerMapping(
-    const ICompositorDisplay& display) {
-  const std::vector<const HwcLayer*> hwc_layers = display
-                                                      .GetOrderLayersByZPos();
+    const std::vector<const HwcLayer*>& hwc_layers) {
+  // Destroy any stale SDM layers no longer present in hwc_layers before
+  // creating new ones.
+  std::vector<SDMLayerId> layers_to_delete;
+  for (auto it = layer_mappings_.begin(); it != layer_mappings_.end();) {
+    const bool is_active = std::any_of(hwc_layers.begin(), hwc_layers.end(),
+                                       [id = it->first](const HwcLayer* layer) {
+                                         return layer->GetId() == id;
+                                       });
+    if (is_active) {
+      ++it;
+      continue;
+    }
+
+    layers_to_delete.push_back(it->second.id);
+    it = layer_mappings_.erase(it);
+  }
+
+  if (!layers_to_delete.empty()) {
+    // This needs to be called to ensure async commit job is complete before
+    // destroying layers.
+    draw_cycle_intf_->WaitForDrawCycleToComplete(sdm_display_id_);
+  }
+
+  for (const SDMLayerId sdm_layer_id : layers_to_delete) {
+    auto display_error = layer_intf_->DestroyLayer(sdm_display_id_,
+                                                   sdm_layer_id);
+    ALOGE_IF(display_error != sdm::kErrorNone, "DestroyLayer failed: %s",
+             ErrorToString(display_error).c_str());
+  }
 
   // Create new SDM layers if needed.
   for (const auto* layer : hwc_layers) {
-    if (layer_mappings_.count(layer) > 0) {
+    const ILayerId layer_id = layer->GetId();
+    if (layer_mappings_.count(layer_id) > 0) {
       continue;
     }
     SDMLayerId new_sdm_layer_id = 0;
@@ -431,31 +463,7 @@ void SdmCompositionPlanner::UpdateLayerMapping(
       ALOGE("CreateLayer failed: %s", ErrorToString(display_error).c_str());
       continue;
     }
-    layer_mappings_[layer] = SdmLayerState{.id = new_sdm_layer_id};
-  }
-
-  // New layers have been added, and stale layers have not yet been destroyed.
-  // If the sizes of these structures are not the same, then there are some
-  // stale layers that need to be deleted.
-  if (layer_mappings_.size() > hwc_layers.size()) {
-    // This needs to be called to ensure async commit job is complete before
-    // destroying layers.
-    draw_cycle_intf_->WaitForDrawCycleToComplete(sdm_display_id_);
-    // Iterate through the HwcLayer->SdmLayer mapping and delete SDM layers if
-    // needed.
-    for (auto it = layer_mappings_.begin(); it != layer_mappings_.end();) {
-      if (std::find(hwc_layers.begin(), hwc_layers.end(), it->first) !=
-          hwc_layers.end()) {
-        ++it;
-        continue;
-      }
-
-      auto display_error = layer_intf_->DestroyLayer(sdm_display_id_,
-                                                     it->second.id);
-      ALOGE_IF(display_error != sdm::kErrorNone, "DestroyLayer failed: %s",
-               ErrorToString(display_error).c_str());
-      it = layer_mappings_.erase(it);
-    }
+    layer_mappings_[layer_id] = SdmLayerState{.id = new_sdm_layer_id};
   }
 }
 
@@ -513,7 +521,7 @@ void SdmCompositionPlanner::UpdateReadbackBuffer(
 void SdmCompositionPlanner::UpdateLayer(const HwcLayer* hwc_layer,
                                         CompositionType composition_type,
                                         uint32_t z_order) {
-  auto layer_it = layer_mappings_.find(hwc_layer);
+  auto layer_it = layer_mappings_.find(hwc_layer->GetId());
   if (layer_it == layer_mappings_.end()) {
     ALOGE("couldn't find sdm layer for hwc layer");
     return;
@@ -788,9 +796,12 @@ void SdmCompositionPlanner::UpdateLayerSurfaceDamage(
            ErrorToString(display_error).c_str());
 }
 
-const HwcLayer* SdmCompositionPlanner::GetHwcLayer(SDMLayerId layer_id) const {
-  for (const auto& [hwc_layer, layer_state] : layer_mappings_) {
-    if (layer_state.id == layer_id) {
+const HwcLayer* SdmCompositionPlanner::GetHwcLayer(
+    SDMLayerId sdm_layer_id,
+    const std::vector<const HwcLayer*>& hwc_layers) const {
+  for (const auto* hwc_layer : hwc_layers) {
+    if (auto it = layer_mappings_.find(hwc_layer->GetId());
+        it != layer_mappings_.end() && it->second.id == sdm_layer_id) {
       return hwc_layer;
     }
   }

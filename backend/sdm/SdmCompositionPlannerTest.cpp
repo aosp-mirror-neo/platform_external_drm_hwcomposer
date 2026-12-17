@@ -60,9 +60,11 @@ using ::testing::_;
 using ::testing::AllOf;
 using ::testing::DoAll;
 using ::testing::ElementsAreArray;
+using ::testing::Expectation;
 using ::testing::Field;
 using ::testing::Invoke;
 using ::testing::Matcher;
+using ::testing::Mock;
 using ::testing::NiceMock;
 using ::testing::NotNull;
 using ::testing::Return;
@@ -910,6 +912,126 @@ TEST_F(SdmCompositionPlannerTest,
       .Times(1)
       .WillOnce(Return(sdm::kErrorNone));
   (void)planner->ValidateDisplay(&display);
+}
+
+TEST_F(SdmCompositionPlannerTest,
+       UpdateLayerMappingCreatesSdmLayerWhenLayerAdded) {
+  const IRect full_frame{0, 0, kTestLayerWidth, kTestLayerHeight};
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&display, full_frame, 0,
+                                                     CompositionType::kDevice);
+  HwcLayer layer2 = CompositorTestUtils::CreateLayer(&display, full_frame, 1,
+                                                     CompositionType::kDevice);
+
+  ON_CALL(display, GetOrderLayersByZPos())
+      .WillByDefault(Return(std::vector<const HwcLayer*>{&layer1}));
+  EXPECT_CALL(draw_cycle_intf, WaitForDrawCycleToComplete(_)).Times(0);
+  EXPECT_CALL(layer_intf, DestroyLayer(_, _)).Times(0);
+  EXPECT_CALL(layer_intf, CreateLayer(kTestSdmDisplayId, NotNull())).Times(1);
+  (void)planner->ValidateDisplay(&display);
+  Mock::VerifyAndClearExpectations(&layer_intf);
+  Mock::VerifyAndClearExpectations(&draw_cycle_intf);
+
+  // Adding a second layer creates only the new SDM layer without touching
+  // existing ones.
+  ON_CALL(display, GetOrderLayersByZPos())
+      .WillByDefault(Return(std::vector<const HwcLayer*>{&layer1, &layer2}));
+  EXPECT_CALL(draw_cycle_intf, WaitForDrawCycleToComplete(_)).Times(0);
+  EXPECT_CALL(layer_intf, DestroyLayer(_, _)).Times(0);
+  EXPECT_CALL(layer_intf, CreateLayer(kTestSdmDisplayId, NotNull())).Times(1);
+  (void)planner->ValidateDisplay(&display);
+  Mock::VerifyAndClearExpectations(&layer_intf);
+  Mock::VerifyAndClearExpectations(&draw_cycle_intf);
+}
+
+TEST_F(SdmCompositionPlannerTest, UpdateLayerMappingDoesNothingInSteadyState) {
+  const IRect full_frame{0, 0, kTestLayerWidth, kTestLayerHeight};
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&display, full_frame, 0,
+                                                     CompositionType::kDevice);
+  HwcLayer layer2 = CompositorTestUtils::CreateLayer(&display, full_frame, 1,
+                                                     CompositionType::kDevice);
+
+  ON_CALL(display, GetOrderLayersByZPos())
+      .WillByDefault(Return(std::vector<const HwcLayer*>{&layer1, &layer2}));
+  (void)planner->ValidateDisplay(&display);
+
+  EXPECT_CALL(draw_cycle_intf, WaitForDrawCycleToComplete(_)).Times(0);
+  EXPECT_CALL(layer_intf, CreateLayer(_, _)).Times(0);
+  EXPECT_CALL(layer_intf, DestroyLayer(_, _)).Times(0);
+  (void)planner->ValidateDisplay(&display);
+  Mock::VerifyAndClearExpectations(&layer_intf);
+  Mock::VerifyAndClearExpectations(&draw_cycle_intf);
+}
+
+TEST_F(SdmCompositionPlannerTest, UpdateLayerMappingDestroysRemovedSdmLayer) {
+  const IRect full_frame{0, 0, kTestLayerWidth, kTestLayerHeight};
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&display, full_frame, 0,
+                                                     CompositionType::kDevice);
+  HwcLayer layer2 = CompositorTestUtils::CreateLayer(&display, full_frame, 1,
+                                                     CompositionType::kDevice);
+
+  ON_CALL(display, GetOrderLayersByZPos())
+      .WillByDefault(Return(std::vector<const HwcLayer*>{&layer1, &layer2}));
+  (void)planner->ValidateDisplay(&display);
+
+  // Removing layer1 waits once and destroys only its SDM layer while leaving
+  // layer2 untouched.
+  ON_CALL(display, GetOrderLayersByZPos())
+      .WillByDefault(Return(std::vector<const HwcLayer*>{&layer2}));
+  EXPECT_CALL(layer_intf, CreateLayer(_, _)).Times(0);
+  const Expectation wait = EXPECT_CALL(draw_cycle_intf,
+                                       WaitForDrawCycleToComplete(
+                                           kTestSdmDisplayId))
+                               .Times(1);
+  EXPECT_CALL(layer_intf, DestroyLayer(kTestSdmDisplayId, kFirstSdmLayerId))
+      .Times(1)
+      .After(wait)
+      .WillOnce(Return(sdm::kErrorNone));
+  EXPECT_CALL(layer_intf,
+              SetLayerZOrder(kTestSdmDisplayId, kSecondSdmLayerId, 0U))
+      .Times(1)
+      .WillOnce(Return(sdm::kErrorNone));
+  (void)planner->ValidateDisplay(&display);
+  Mock::VerifyAndClearExpectations(&layer_intf);
+  Mock::VerifyAndClearExpectations(&draw_cycle_intf);
+}
+
+TEST_F(SdmCompositionPlannerTest,
+       UpdateLayerMappingDestroysStaleSdmLayerBeforeCreatingNew) {
+  const IRect full_frame{0, 0, kTestLayerWidth, kTestLayerHeight};
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&display, full_frame, 0,
+                                                     CompositionType::kDevice);
+  HwcLayer layer2 = CompositorTestUtils::CreateLayer(&display, full_frame, 0,
+                                                     CompositionType::kDevice);
+
+  ON_CALL(display, GetOrderLayersByZPos())
+      .WillByDefault(Return(std::vector<const HwcLayer*>{&layer1}));
+  (void)planner->ValidateDisplay(&display);
+
+  // Replacing layer1 with layer2 in a single frame waits and destroys layer1's
+  // stale SDM layer before creating the new SDM layer for layer2.
+  ON_CALL(display, GetOrderLayersByZPos())
+      .WillByDefault(Return(std::vector<const HwcLayer*>{&layer2}));
+  const Expectation wait = EXPECT_CALL(draw_cycle_intf,
+                                       WaitForDrawCycleToComplete(
+                                           kTestSdmDisplayId))
+                               .Times(1);
+  const Expectation destroy = EXPECT_CALL(layer_intf,
+                                          DestroyLayer(kTestSdmDisplayId,
+                                                       kFirstSdmLayerId))
+                                  .Times(1)
+                                  .After(wait)
+                                  .WillOnce(Return(sdm::kErrorNone));
+  EXPECT_CALL(layer_intf, CreateLayer(kTestSdmDisplayId, NotNull()))
+      .Times(1)
+      .After(destroy);
+  EXPECT_CALL(layer_intf,
+              SetLayerCompositionType(kTestSdmDisplayId, kSecondSdmLayerId,
+                                      kSdmCompositionDevice))
+      .Times(1)
+      .WillOnce(Return(sdm::kErrorNone));
+  (void)planner->ValidateDisplay(&display);
+  Mock::VerifyAndClearExpectations(&layer_intf);
+  Mock::VerifyAndClearExpectations(&draw_cycle_intf);
 }
 
 }  // namespace

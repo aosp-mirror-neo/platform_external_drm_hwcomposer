@@ -60,8 +60,6 @@
 namespace android::drm_hwcomposer {
 namespace {
 
-constexpr ILayerId kFirstLayerId = 1;
-constexpr ILayerId kSecondLayerId = 2;
 constexpr uint32_t kBaseZOrder = 0;
 constexpr uint32_t kHalfDivisor = 2;
 constexpr uint32_t kQuarterDivisor = 4;
@@ -127,6 +125,10 @@ class TestDrmHwc : public DrmHwc {
     return vsync_count_.load();
   }
 
+  ILayerId AllocateLayerId() {
+    return next_layer_id_++;
+  }
+
  private:
   mutable std::atomic<int> vsync_count_{0};
   std::atomic<int> refresh_count_{0};
@@ -134,6 +136,7 @@ class TestDrmHwc : public DrmHwc {
   std::condition_variable hotplug_cv_;
   std::vector<std::pair<DisplayHandle, DisplayStatus>> hotplug_events_;
   bool primary_connected_ = false;
+  ILayerId next_layer_id_ = 1;
 };
 
 struct RgbaColor {
@@ -354,6 +357,12 @@ struct SdmBackendTest : public ::testing::Test {
     }
     buffer_cache.reset();
     primary_display = nullptr;
+  }
+
+  // Allocates a suite-wide monotonic layer ID because SetUpTestSuite() shares
+  // a single TestDrmHwc and SdmCompositionPlanner across tests.
+  static ILayerId AllocateLayerId() {
+    return hwc->AllocateLayerId();
   }
 
   // Allocates a raw gralloc buffer handle via GraphicBufferAllocator without
@@ -760,8 +769,9 @@ TEST_F(SdmBackendTest, SingleDeviceLayerValidateAndPresent) {
   const BufferFormat writeback_format = GetPrimaryWritebackFormat();
   ASSERT_NE(writeback_format, BufferFormat::kUndefined);
 
-  ASSERT_TRUE(primary_display->CreateLayer(kFirstLayerId));
-  HwcLayer* layer = primary_display->get_layer(kFirstLayerId);
+  const ILayerId layer_id = AllocateLayerId();
+  ASSERT_TRUE(primary_display->CreateLayer(layer_id));
+  HwcLayer* layer = primary_display->get_layer(layer_id);
   ASSERT_NE(layer, nullptr);
 
   auto allocated_buf = AllocateBuffer(display_width, display_height);
@@ -828,10 +838,12 @@ TEST_F(SdmBackendTest, MultiLayerDeviceCompositionWithBlendingAndZOrder) {
   const BufferFormat writeback_format = GetPrimaryWritebackFormat();
   ASSERT_NE(writeback_format, BufferFormat::kUndefined);
 
-  ASSERT_TRUE(primary_display->CreateLayer(kFirstLayerId));
-  ASSERT_TRUE(primary_display->CreateLayer(kSecondLayerId));
-  HwcLayer* base_layer = primary_display->get_layer(kFirstLayerId);
-  HwcLayer* overlay_layer = primary_display->get_layer(kSecondLayerId);
+  const ILayerId base_layer_id = AllocateLayerId();
+  const ILayerId overlay_layer_id = AllocateLayerId();
+  ASSERT_TRUE(primary_display->CreateLayer(base_layer_id));
+  ASSERT_TRUE(primary_display->CreateLayer(overlay_layer_id));
+  HwcLayer* base_layer = primary_display->get_layer(base_layer_id);
+  HwcLayer* overlay_layer = primary_display->get_layer(overlay_layer_id);
   ASSERT_NE(base_layer, nullptr);
   ASSERT_NE(overlay_layer, nullptr);
 
@@ -936,8 +948,9 @@ TEST_F(SdmBackendTest, ClientCompositionWithClientTarget) {
   const BufferFormat writeback_format = GetPrimaryWritebackFormat();
   ASSERT_NE(writeback_format, BufferFormat::kUndefined);
 
-  ASSERT_TRUE(primary_display->CreateLayer(kFirstLayerId));
-  HwcLayer* layer = primary_display->get_layer(kFirstLayerId);
+  const ILayerId layer_id = AllocateLayerId();
+  ASSERT_TRUE(primary_display->CreateLayer(layer_id));
+  HwcLayer* layer = primary_display->get_layer(layer_id);
   ASSERT_NE(layer, nullptr);
 
   auto layer_buf = AllocateBuffer(display_width, display_height);
@@ -998,8 +1011,9 @@ TEST_F(SdmBackendTest, SolidColorLayerFallsBackToClientComposition) {
   const BufferFormat writeback_format = GetPrimaryWritebackFormat();
   ASSERT_NE(writeback_format, BufferFormat::kUndefined);
 
-  ASSERT_TRUE(primary_display->CreateLayer(kFirstLayerId));
-  HwcLayer* layer = primary_display->get_layer(kFirstLayerId);
+  const ILayerId layer_id = AllocateLayerId();
+  ASSERT_TRUE(primary_display->CreateLayer(layer_id));
+  HwcLayer* layer = primary_display->get_layer(layer_id);
   ASSERT_NE(layer, nullptr);
 
   auto client_buf = AllocateBuffer(display_width, display_height);
@@ -1028,7 +1042,7 @@ TEST_F(SdmBackendTest, SolidColorLayerFallsBackToClientComposition) {
 
   auto validate_result = primary_display->ValidateStagedComposition();
   ASSERT_EQ(validate_result.changed_layers.size(), 1U);
-  EXPECT_EQ(validate_result.changed_layers[0].first, kFirstLayerId);
+  EXPECT_EQ(validate_result.changed_layers[0].first, layer_id);
   EXPECT_EQ(validate_result.changed_layers[0].second, CompositionType::kClient);
   EXPECT_EQ(layer->GetValidatedType(), CompositionType::kClient);
 
@@ -1071,10 +1085,12 @@ TEST_F(SdmBackendTest, LayerLifecycleAcrossMultipleFrames) {
   const BufferFormat writeback_format = GetPrimaryWritebackFormat();
   ASSERT_NE(writeback_format, BufferFormat::kUndefined);
 
-  ASSERT_TRUE(primary_display->CreateLayer(kFirstLayerId));
-  ASSERT_TRUE(primary_display->CreateLayer(kSecondLayerId));
-  HwcLayer* layer_one = primary_display->get_layer(kFirstLayerId);
-  HwcLayer* layer_two = primary_display->get_layer(kSecondLayerId);
+  const ILayerId first_layer_id = AllocateLayerId();
+  const ILayerId second_layer_id = AllocateLayerId();
+  ASSERT_TRUE(primary_display->CreateLayer(first_layer_id));
+  ASSERT_TRUE(primary_display->CreateLayer(second_layer_id));
+  HwcLayer* layer_one = primary_display->get_layer(first_layer_id);
+  HwcLayer* layer_two = primary_display->get_layer(second_layer_id);
   ASSERT_NE(layer_one, nullptr);
   ASSERT_NE(layer_two, nullptr);
 
@@ -1137,8 +1153,8 @@ TEST_F(SdmBackendTest, LayerLifecycleAcrossMultipleFrames) {
                 kSolidYellow);
 
   // Frame 2: destroy layer_two and present a new buffer on layer_one.
-  EXPECT_TRUE(primary_display->DestroyLayer(kSecondLayerId));
-  EXPECT_EQ(primary_display->get_layer(kSecondLayerId), nullptr);
+  EXPECT_TRUE(primary_display->DestroyLayer(second_layer_id));
+  EXPECT_EQ(primary_display->get_layer(second_layer_id), nullptr);
 
   auto buf_one_frame2 = AllocateBuffer(display_width, display_height);
   ASSERT_TRUE(buf_one_frame2.IsValid());
@@ -1184,8 +1200,9 @@ TEST_F(SdmBackendTest, WritebackCapturesPresentedFrame) {
   const auto hal_format = BufferFormatToHalPixelFormat(writeback_format);
   ASSERT_TRUE(hal_format.has_value());
 
-  ASSERT_TRUE(primary_display->CreateLayer(kFirstLayerId));
-  HwcLayer* layer = primary_display->get_layer(kFirstLayerId);
+  const ILayerId layer_id = AllocateLayerId();
+  ASSERT_TRUE(primary_display->CreateLayer(layer_id));
+  HwcLayer* layer = primary_display->get_layer(layer_id);
   ASSERT_NE(layer, nullptr);
 
   auto layer_buf = AllocateBuffer(display_width, display_height);
@@ -1258,10 +1275,12 @@ TEST_F(SdmBackendTest, DisplayDecorationCapabilityAndLayerPresentation) {
   const android::PixelFormat decor_hal_format = decor_hal_format_opt.value_or(
       android::PIXEL_FORMAT_UNKNOWN);
 
-  ASSERT_TRUE(primary_display->CreateLayer(kFirstLayerId));
-  ASSERT_TRUE(primary_display->CreateLayer(kSecondLayerId));
-  HwcLayer* base_layer = primary_display->get_layer(kFirstLayerId);
-  HwcLayer* decor_layer = primary_display->get_layer(kSecondLayerId);
+  const ILayerId base_layer_id = AllocateLayerId();
+  const ILayerId decor_layer_id = AllocateLayerId();
+  ASSERT_TRUE(primary_display->CreateLayer(base_layer_id));
+  ASSERT_TRUE(primary_display->CreateLayer(decor_layer_id));
+  HwcLayer* base_layer = primary_display->get_layer(base_layer_id);
+  HwcLayer* decor_layer = primary_display->get_layer(decor_layer_id);
   ASSERT_NE(base_layer, nullptr);
   ASSERT_NE(decor_layer, nullptr);
 
