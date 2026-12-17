@@ -76,7 +76,7 @@ void SetLayerProps(HwcLayer& layer, const FRect& src, const IRect& dst,
 // make them invalid for device composition.
 TEST(IntelMappingValidatorTest, ValidMappingAllClient) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   // Setup a layer that would fail if evaluated as a device layer (e.g., has
   // rotation)
   SetLayerProps(/*layer=*/layer1,
@@ -93,7 +93,7 @@ TEST(IntelMappingValidatorTest, ValidMappingAllClient) {
 // rotation is considered valid.
 TEST(IntelMappingValidatorTest, ValidMappingNoScalingOrRotation) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, kDefaultSrcRight, kDefaultSrcBottom},
                 /*dst=*/{0, 0, kDefaultDstRight, kDefaultDstBottom});
@@ -106,7 +106,7 @@ TEST(IntelMappingValidatorTest, ValidMappingNoScalingOrRotation) {
 // as invalid, as it is unsupported by the Intel hardware.
 TEST(IntelMappingValidatorTest, InvalidMappingRotate90) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, kDefaultSrcRight, kDefaultSrcBottom},
                 /*dst=*/{0, 0, kDefaultDstRight, kDefaultDstBottom},
@@ -120,7 +120,7 @@ TEST(IntelMappingValidatorTest, InvalidMappingRotate90) {
 // as the hardware requires even alignment when scaling is involved.
 TEST(IntelMappingValidatorTest, InvalidMappingOddSourceX) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{kOddSrcLeft, 0.0F, kOddSrcRight, kDefaultSrcBottom},
                 /*dst=*/{0, 0, kScaledDstRight, kScaledDstBottom});
@@ -133,7 +133,7 @@ TEST(IntelMappingValidatorTest, InvalidMappingOddSourceX) {
 // scaling is required.
 TEST(IntelMappingValidatorTest, InvalidMappingOddSourceWidth) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, kOddWidthSrcRight, kDefaultSrcBottom},
                 /*dst=*/{0, 0, kScaledDstRight, kScaledDstBottom});
@@ -146,7 +146,7 @@ TEST(IntelMappingValidatorTest, InvalidMappingOddSourceWidth) {
 // the hardware scaler limit of 4096 for a YUV format.
 TEST(IntelMappingValidatorTest, InvalidMappingMaxSrcWidthExceededYuv) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/
                 {0.0F, 0.0F, kMaxSrcWidthExceededRight, kDefaultSrcBottom},
@@ -161,7 +161,7 @@ TEST(IntelMappingValidatorTest, InvalidMappingMaxSrcWidthExceededYuv) {
 // 4096 and 6144 for an RGB format.
 TEST(IntelMappingValidatorTest, ValidMappingSrcWidthForRgb) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/
                 {0.0F, 0.0F, kMaxSrcWidthExceededRight, kDefaultSrcBottom},
@@ -176,7 +176,7 @@ TEST(IntelMappingValidatorTest, ValidMappingSrcWidthForRgb) {
 // the hardware scaler limit of 6144 for an RGB format.
 TEST(IntelMappingValidatorTest, InvalidMappingMaxSrcWidthExceededRgb) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   constexpr float kMaxRgbSrcWidthExceededRight = 6146.0F;
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/
@@ -192,7 +192,7 @@ TEST(IntelMappingValidatorTest, InvalidMappingMaxSrcWidthExceededRgb) {
 // the hardware scaler limit of 8192.
 TEST(IntelMappingValidatorTest, InvalidMappingMaxSrcHeightExceeded) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/
                 {0.0F, 0.0F, kDefaultSrcRight, kMaxSrcHeightExceededBottom},
@@ -206,7 +206,7 @@ TEST(IntelMappingValidatorTest, InvalidMappingMaxSrcHeightExceeded) {
 // the hardware scaler limit of 8192.
 TEST(IntelMappingValidatorTest, InvalidMappingMaxDstWidthExceeded) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, kDefaultSrcRight, kDefaultSrcBottom},
                 /*dst=*/{0, 0, kMaxDstWidthExceededRight, kScaledDstBottom});
@@ -219,7 +219,7 @@ TEST(IntelMappingValidatorTest, InvalidMappingMaxDstWidthExceeded) {
 // the hardware scaler limit of 8192.
 TEST(IntelMappingValidatorTest, InvalidMappingMaxDstHeightExceeded) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, kDefaultSrcRight, kDefaultSrcBottom},
                 /*dst=*/{0, 0, kScaledDstRight, kMaxDstHeightExceededBottom});
@@ -232,8 +232,8 @@ TEST(IntelMappingValidatorTest, InvalidMappingMaxDstHeightExceeded) {
 // of hardware scalers (2) is accepted.
 TEST(IntelMappingValidatorTest, ValidMappingMaxScalersCount) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
-  HwcLayer layer2(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
+  HwcLayer layer2 = CompositorTestUtils::CreateLayer(&mock_display);
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, kDefaultSrcRight, kDefaultSrcBottom},
                 /*dst=*/{0, 0, kScaledDstRight, kScaledDstBottom});
@@ -251,9 +251,9 @@ TEST(IntelMappingValidatorTest, ValidMappingMaxScalersCount) {
 // available (limit is 2) is rejected.
 TEST(IntelMappingValidatorTest, InvalidMappingTooManyScalers) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
-  HwcLayer layer2(&mock_display);
-  HwcLayer layer3(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
+  HwcLayer layer2 = CompositorTestUtils::CreateLayer(&mock_display);
+  HwcLayer layer3 = CompositorTestUtils::CreateLayer(&mock_display);
   // 3 scaled layers push scalers_used to 3, exceeding the hardware limit of 2
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, kDefaultSrcRight, kDefaultSrcBottom},
@@ -277,7 +277,7 @@ TEST(IntelMappingValidatorTest, InvalidMappingTooManyScalers) {
 // of 3 is exceeded for scaler 0.
 TEST(IntelMappingValidatorTest, InvalidMappingDownscaleLimitExceededScaler0) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   // Downscale ratio > 3.0
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, 301.0F, 301.0F},
@@ -291,8 +291,8 @@ TEST(IntelMappingValidatorTest, InvalidMappingDownscaleLimitExceededScaler0) {
 // attempted on scaler 1.
 TEST(IntelMappingValidatorTest, InvalidMappingDownscaleNotAllowedScaler1) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
-  HwcLayer layer2(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
+  HwcLayer layer2 = CompositorTestUtils::CreateLayer(&mock_display);
   // Scaler 0 is valid (downscale ratio 2.0)
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, 200.0F, 200.0F},
@@ -311,7 +311,7 @@ TEST(IntelMappingValidatorTest, InvalidMappingDownscaleNotAllowedScaler1) {
 // than 1, enforcing the hardware plane minimum regardless of scaling.
 TEST(IntelMappingValidatorTest, InvalidMappingSourceHeightLessThanOne) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, kDefaultSrcRight, 0.5F},
                 /*dst=*/{0, 0, kDefaultDstRight, kDefaultDstBottom});
@@ -324,7 +324,7 @@ TEST(IntelMappingValidatorTest, InvalidMappingSourceHeightLessThanOne) {
 // is less than the hardware plane minimum of 16, regardless of scaling.
 TEST(IntelMappingValidatorTest, InvalidMappingPlaneMinWidthNv12) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, 14.0F, kDefaultSrcBottom},
                 /*dst=*/{0, 0, 14, kDefaultDstBottom},
@@ -338,7 +338,7 @@ TEST(IntelMappingValidatorTest, InvalidMappingPlaneMinWidthNv12) {
 // is less than the hardware plane minimum of 4, regardless of scaling.
 TEST(IntelMappingValidatorTest, InvalidMappingPlaneMinWidthXrgb) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, 2.0F, kDefaultSrcBottom},
                 /*dst=*/{0, 0, 2, kDefaultDstBottom},
@@ -352,7 +352,7 @@ TEST(IntelMappingValidatorTest, InvalidMappingPlaneMinWidthXrgb) {
 // requested and the source width is below the hardware minimum of 8.
 TEST(IntelMappingValidatorTest, InvalidMappingScalingMinWidthNonYuv) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   // src_w = 6, dst_w = 12 (scaled). Format = XRGB8888.
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, 6.0F, 20.0F},
@@ -367,7 +367,7 @@ TEST(IntelMappingValidatorTest, InvalidMappingScalingMinWidthNonYuv) {
 // requested and the source height is below the hardware minimum of 8.
 TEST(IntelMappingValidatorTest, InvalidMappingScalingMinHeightNonYuv) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   // src_h = 6, dst_h = 12 (scaled). Format = XRGB8888.
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, 20.0F, 6.0F},
@@ -382,7 +382,7 @@ TEST(IntelMappingValidatorTest, InvalidMappingScalingMinHeightNonYuv) {
 // requested and the source height is below the hardware minimum of 16.
 TEST(IntelMappingValidatorTest, InvalidMappingScalingMinHeightYuv) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   // src_w = 16, src_h = 14, dst_h = 28 (scaled). Format = NV12.
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, 16.0F, 14.0F},
@@ -397,7 +397,7 @@ TEST(IntelMappingValidatorTest, InvalidMappingScalingMinHeightYuv) {
 // the hardware maximum of 32768.
 TEST(IntelMappingValidatorTest, InvalidMappingMaxUpscaleExceeded) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   // dst_w = src_w * 32768 + 1
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, 8.0F, 20.0F},
@@ -411,8 +411,8 @@ TEST(IntelMappingValidatorTest, InvalidMappingMaxUpscaleExceeded) {
 // This test verifies that YUV formats are not allowed on the second scaler.
 TEST(IntelMappingValidatorTest, InvalidMappingSecondScalerYuvNotAllowed) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
-  HwcLayer layer2(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
+  HwcLayer layer2 = CompositorTestUtils::CreateLayer(&mock_display);
   // Scaler 0 is valid (RGB)
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, 20.0F, 20.0F},

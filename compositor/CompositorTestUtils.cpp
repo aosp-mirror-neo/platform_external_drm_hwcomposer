@@ -16,6 +16,7 @@
 
 #include "compositor/CompositorTestUtils.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -51,14 +52,23 @@ auto CreateCompositionTypeMap(const std::vector<const HwcLayer*>& layers)
     type_map.emplace(layer, layer->GetSfType());
   return type_map;
 }
+
+ILayerId NextLayerId() {
+  static std::atomic<ILayerId> next_layer_id{1};
+  return next_layer_id.fetch_add(1, std::memory_order_relaxed);
+}
 }  // namespace
+
+HwcLayer CompositorTestUtils::CreateLayer(ICompositorDisplay* display) {
+  return {display, NextLayerId()};
+}
 
 HwcLayer CompositorTestUtils::CreateLayer(ICompositorDisplay* display,
                                           IRect dest_ltrb, uint32_t z_order,
                                           CompositionType type, float alpha,
                                           uint32_t buffer_format,
                                           bool is_active) {
-  HwcLayer layer(display);
+  HwcLayer layer(display, NextLayerId());
   HwcLayer::LayerProperties props{
       .buffer = HwcLayer::
           Buffer{.bi = BufferInfo{.width = static_cast<uint32_t>(

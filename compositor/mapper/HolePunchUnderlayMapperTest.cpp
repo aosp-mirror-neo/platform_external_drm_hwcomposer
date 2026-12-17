@@ -366,7 +366,7 @@ TEST(HolePunchUnderlayMapperTest, LayerWithoutBufferNotPromoted) {
   HwcLayer bottom_client = CompositorTestUtils::
       CreateLayer(&mock_display, kFullScreenRect, /*z_order=*/1,
                   CompositionType::kClient);
-  HwcLayer no_buffer_layer(&mock_display);
+  HwcLayer no_buffer_layer = CompositorTestUtils::CreateLayer(&mock_display);
   no_buffer_layer.SetLayerProperties({
       .blend_mode = BufferBlendMode::kNone,
       .composition_type = CompositionType::kDevice,
@@ -405,7 +405,7 @@ TEST(HolePunchUnderlayMapperTest, RespectsNonDeviceSfCompositionTypes) {
                                          DRM_FORMAT_NV12, kOpaque,
                                          BufferBlendMode::kNone,
                                          /*is_active=*/true);
-  HwcLayer sf_solid_color(&mock_display);
+  HwcLayer sf_solid_color = CompositorTestUtils::CreateLayer(&mock_display);
   sf_solid_color.SetLayerProperties({
       .composition_type = CompositionType::kSolidColor,
       .display_frame = DstRectInfo{.i_rect = kFullScreenRect},

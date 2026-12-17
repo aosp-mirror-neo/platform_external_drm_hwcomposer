@@ -61,7 +61,10 @@ class HwcLayer {
     std::optional<float> brightness;
   };
 
-  explicit HwcLayer(ICompositorDisplay *parent_display);
+  HwcLayer(ICompositorDisplay *parent_display, ILayerId id);
+  ILayerId GetId() const {
+    return id_;
+  }
   CompositionType GetSfType() const {
     return sf_type_;
   }
@@ -145,6 +148,7 @@ class HwcLayer {
   bool prior_buffer_scanout_flag_{};
 
   ICompositorDisplay *const parent_;
+  const ILayerId id_;
 
   std::shared_ptr<FrontendLayerBase> frontend_private_data_;
 

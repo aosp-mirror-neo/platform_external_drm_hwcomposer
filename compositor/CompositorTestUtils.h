@@ -87,6 +87,7 @@ class FakeFlatteningController : public FlatteningController {
 
 class CompositorTestUtils {
  public:
+  static HwcLayer CreateLayer(ICompositorDisplay* display);
   static HwcLayer CreateLayer(ICompositorDisplay* display, IRect dest_ltrb,
                               uint32_t z_order, CompositionType type,
                               // NOLINTNEXTLINE(readability-magic-numbers)

@@ -68,7 +68,6 @@
 #include "drm/DrmHwc.h"
 #include "drm/DrmPlane.h"
 #include "drm/VSyncWorker.h"
-#include "early_animation/EarlyBootAnimation.h"
 #include "hwc/HwcDisplayConfigs.h"
 #include "hwc/HwcLayer.h"
 #include "hwc/HwcWriteback.h"
@@ -164,7 +163,10 @@ auto HwcDisplay::GetDisplayConfigs() const -> std::vector<HwcDisplayConfig> {
 }
 
 HwcDisplay::HwcDisplay(DisplayHandle handle, bool is_virtual, DrmHwc *hwc)
-    : hwc_(hwc), handle_(handle), is_virtual_(is_virtual), client_layer_(this) {
+    : hwc_(hwc),
+      handle_(handle),
+      is_virtual_(is_virtual),
+      client_layer_(this, kClientLayerId) {
   display_mode_reporter_ = DisplayHotplugConnectModeDetectedAtomReporter::
       Create();
   config_result_reporter_ = DisplayConfigurationResultReporter::Create();
@@ -1343,7 +1345,7 @@ void HwcDisplay::ResetClientState(bool reset_hdcp) {
   if (!layers_.empty()) {
     if (boot_anim_active_on_display) {
       for (auto it = layers_.begin(); it != layers_.end();) {
-        if (it->first != EarlyBootAnimation::kEarlyAnimLayerId) {
+        if (it->first != kEarlyAnimLayerId) {
           it = layers_.erase(it);
         } else {
           ++it;
@@ -1702,7 +1704,7 @@ auto HwcDisplay::CreateLayer(ILayerId new_layer_id) -> bool {
   if (layers_.count(new_layer_id) > 0)
     return false;
 
-  layers_.emplace(new_layer_id, HwcLayer(this));
+  layers_.emplace(new_layer_id, HwcLayer(this, new_layer_id));
 
   return true;
 }
@@ -2927,7 +2929,7 @@ std::optional<LayerData> HwcDisplay::GetModesetLayerData(
     return std::nullopt;
   }
 
-  auto modeset_layer = std::make_unique<HwcLayer>(this);
+  auto modeset_layer = std::make_unique<HwcLayer>(this, kModesetLayerId);
   modeset_layer->SetLayerProperties({
       .buffer = std::optional<HwcLayer::Buffer>({
           .bi = modeset_buffer.value(),

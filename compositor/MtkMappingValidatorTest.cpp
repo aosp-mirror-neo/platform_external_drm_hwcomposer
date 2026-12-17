@@ -46,7 +46,7 @@ void SetLayerProps(HwcLayer& layer, const FRect& src, const IRect& dst) {
 // Mtk ValidateMapping allows 1:1, but rejects any scaling
 TEST(MtkMappingValidatorTest, ValidMappingAllClient) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   // setup a scaled layer
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, kDefaultSrcRight, kDefaultSrcBottom},
@@ -58,7 +58,7 @@ TEST(MtkMappingValidatorTest, ValidMappingAllClient) {
 
 TEST(MtkMappingValidatorTest, ValidMappingNoScaling) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, kDefaultSrcRight, kDefaultSrcBottom},
                 /*dst=*/{0, 0, kDefaultDstRight, kDefaultDstBottom});
@@ -69,7 +69,7 @@ TEST(MtkMappingValidatorTest, ValidMappingNoScaling) {
 
 TEST(MtkMappingValidatorTest, InvalidMappingScalingRequested) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer1(&mock_display);
+  HwcLayer layer1 = CompositorTestUtils::CreateLayer(&mock_display);
   SetLayerProps(/*layer=*/layer1,
                 /*src=*/{0.0F, 0.0F, kDefaultSrcRight, kDefaultSrcBottom},
                 /*dst=*/{0, 0, 50, 50});

@@ -22,7 +22,6 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -34,7 +33,6 @@
 
 #include "bufferinfo/BufferInfo.h"
 #include "bufferinfo/GrallocBufferCache.h"
-#include "compositor/LayerData.h"
 #include "drm/DrmFbImporter.h"
 #include "hwc/HwcDisplayConfigs.h"
 #include "hwc/HwcLayer.h"
@@ -49,9 +47,6 @@ class EarlyBootAnimation {
   friend class EarlyBootAnimationTest;
 
  public:
-  static constexpr ILayerId
-      kEarlyAnimLayerId = std::numeric_limits<ILayerId>::max();
-
   [[nodiscard]] static std::unique_ptr<EarlyBootAnimation> CreateInstance(
       HwcDisplay* display, DrmHwc* hwc = nullptr);
   ~EarlyBootAnimation();

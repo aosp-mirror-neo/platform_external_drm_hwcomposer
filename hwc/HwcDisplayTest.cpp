@@ -61,7 +61,6 @@
 #include "drm/DrmTestUtils.h"
 #include "drm/ResourceManager.h"
 #include "drm/VSyncWorker.h"
-#include "early_animation/EarlyBootAnimation.h"
 #include "hwc/HwcBufferCache.h"
 #include "hwc/HwcDisplayConfigs.h"
 #include "hwc/HwcLayer.h"
@@ -733,6 +732,7 @@ TEST_F(HwcDisplayTest, CreateValidateAndPresentDeviceLayerComposition) {
   ASSERT_TRUE(display.CreateLayer(kLayerId));
   HwcLayer* layer = display.get_layer(kLayerId);
   ASSERT_NE(layer, nullptr);
+  EXPECT_EQ(layer->GetId(), kLayerId);
 
   BufferInfo bo{};
   bo.width = kFhdWidth;
@@ -7001,7 +7001,7 @@ TEST_F(HwcDisplayTest, ResetClientStatePreservesEarlyBootAnimationLayer) {
   hwc.StartEarlyBootAnimation();
   ASSERT_TRUE(hwc.IsEarlyBootAnimationActive());
 
-  constexpr ILayerId kClientLayerId = 1;
+  constexpr ILayerId kFirstClientLayerId = 1;
   {
     auto get_display_result = hwc.GetMutableDisplay(kPrimaryDisplay);
     ASSERT_TRUE(get_display_result.has_value());
@@ -7009,15 +7009,14 @@ TEST_F(HwcDisplayTest, ResetClientStatePreservesEarlyBootAnimationLayer) {
       return;
     }
     HwcDisplay& primary = get_display_result->Get();
-    if (primary.get_layer(EarlyBootAnimation::kEarlyAnimLayerId) == nullptr) {
-      ASSERT_TRUE(primary.CreateLayer(EarlyBootAnimation::kEarlyAnimLayerId));
+    if (primary.get_layer(kEarlyAnimLayerId) == nullptr) {
+      ASSERT_TRUE(primary.CreateLayer(kEarlyAnimLayerId));
     }
-    ASSERT_TRUE(primary.CreateLayer(kClientLayerId));
+    ASSERT_TRUE(primary.CreateLayer(kFirstClientLayerId));
 
     primary.ResetClientState();
-    EXPECT_EQ(primary.get_layer(kClientLayerId), nullptr);
-    EXPECT_NE(primary.get_layer(EarlyBootAnimation::kEarlyAnimLayerId),
-              nullptr);
+    EXPECT_EQ(primary.get_layer(kFirstClientLayerId), nullptr);
+    EXPECT_NE(primary.get_layer(kEarlyAnimLayerId), nullptr);
   }
 
   hwc.StopEarlyBootAnimation();
@@ -7032,8 +7031,7 @@ TEST_F(HwcDisplayTest, ResetClientStatePreservesEarlyBootAnimationLayer) {
     }
     HwcDisplay& primary = get_display_result->Get();
     primary.ResetClientState();
-    EXPECT_EQ(primary.get_layer(EarlyBootAnimation::kEarlyAnimLayerId),
-              nullptr);
+    EXPECT_EQ(primary.get_layer(kEarlyAnimLayerId), nullptr);
   }
 }
 

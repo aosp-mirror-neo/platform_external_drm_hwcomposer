@@ -18,6 +18,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -32,6 +33,13 @@ namespace android::drm_hwcomposer {
 class IDrmFbIdHandle;
 
 using ILayerId = int64_t;
+
+// Reserved internal layer IDs allocated from the top of the ILayerId range so
+// they cannot collide with client-allocated IDs (starting at 1).
+inline constexpr ILayerId
+    kEarlyAnimLayerId = std::numeric_limits<ILayerId>::max();
+inline constexpr ILayerId kClientLayerId = kEarlyAnimLayerId - 1;
+inline constexpr ILayerId kModesetLayerId = kClientLayerId - 1;
 
 enum class CompositionType {
   kInvalid,

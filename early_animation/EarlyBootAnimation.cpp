@@ -1526,7 +1526,8 @@ bool EarlyBootAnimation::AllocateBuffers(
 
     // HDR is not supported by early boot animation; treat all pixel formats
     // (including 10-bpc formats used to avoid 8-bpc gradient banding) as SDR.
-    buffers_[i].hwc_layer = std::make_unique<HwcLayer>(display_);
+    buffers_[i].hwc_layer = std::make_unique<HwcLayer>(display_,
+                                                       kEarlyAnimLayerId);
     buffers_[i].hwc_layer->SetLayerProperties({
         .buffer = std::optional<HwcLayer::Buffer>({
             .bi = buffers_[i].bi,

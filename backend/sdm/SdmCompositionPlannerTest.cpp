@@ -282,7 +282,7 @@ struct SdmCompositionPlannerTest : public ::testing::Test {
   NiceMock<MockSdmLayerBuilderIntf> layer_intf;
   NiceMock<MockSdmDrawCycleIntf> draw_cycle_intf;
   NiceMock<MockSdmSettingsIntf> settings_intf;
-  HwcLayer client_layer{nullptr};
+  HwcLayer client_layer = CompositorTestUtils::CreateLayer(nullptr);
   int64_t next_sdm_layer_id = kFirstSdmLayerId;
   std::unique_ptr<SdmCompositionPlanner> planner;
 };
@@ -526,7 +526,7 @@ TEST_F(SdmCompositionPlannerTest,
   HwcLayer
       wallpaper = CompositorTestUtils::CreateLayer(&display, full_frame, 0,
                                                    CompositionType::kDevice);
-  HwcLayer solid_layer(nullptr);
+  HwcLayer solid_layer = CompositorTestUtils::CreateLayer(nullptr);
   HwcLayer::LayerProperties props{};
   props.composition_type = CompositionType::kSolidColor;
   props.solid_color = SolidColor{
@@ -581,7 +581,7 @@ TEST_F(SdmCompositionPlannerTest,
 
 TEST_F(SdmCompositionPlannerTest,
        UpdateLayerDataspaceReconstructsStandardTransferAndRangeForSdm) {
-  HwcLayer layer(nullptr);
+  HwcLayer layer = CompositorTestUtils::CreateLayer(nullptr);
   ON_CALL(display, GetOrderLayersByZPos())
       .WillByDefault(Return(std::vector<const HwcLayer*>{&layer}));
 
@@ -641,7 +641,7 @@ TEST_F(SdmCompositionPlannerTest,
 
 TEST_F(SdmCompositionPlannerTest,
        UpdateLayerBrightnessAppliesWhenSetAndOmitsWhenUnset) {
-  HwcLayer layer(nullptr);
+  HwcLayer layer = CompositorTestUtils::CreateLayer(nullptr);
   ON_CALL(display, GetOrderLayersByZPos())
       .WillByDefault(Return(std::vector<const HwcLayer*>{&layer}));
 
@@ -783,7 +783,7 @@ TEST_F(SdmCompositionPlannerTest, DisplayDecorationSkipsUnchangedBuffer) {
       // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
       reinterpret_cast<buffer_handle_t>(&snap_handle));
 
-  HwcLayer decor_layer(nullptr);
+  HwcLayer decor_layer = CompositorTestUtils::CreateLayer(nullptr);
   ON_CALL(display, GetOrderLayersByZPos())
       .WillByDefault(Return(std::vector<const HwcLayer*>{&decor_layer}));
 
@@ -824,7 +824,7 @@ TEST_F(SdmCompositionPlannerTest, DisplayDecorationUpdatesOnBufferChange) {
       // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
       reinterpret_cast<buffer_handle_t>(&second_snap_handle));
 
-  HwcLayer decor_layer(nullptr);
+  HwcLayer decor_layer = CompositorTestUtils::CreateLayer(nullptr);
   ON_CALL(display, GetOrderLayersByZPos())
       .WillByDefault(Return(std::vector<const HwcLayer*>{&decor_layer}));
 
@@ -866,7 +866,7 @@ TEST_F(SdmCompositionPlannerTest, DisplayDecorationUpdatesOnBufferChange) {
 TEST_F(SdmCompositionPlannerTest,
        UpdateLayerSurfaceDamageForwardsDamageRectsToSdm) {
   constexpr IRect kDamageRect{0, 0, kTestLayerWidth, kTestLayerHeight};
-  HwcLayer layer(nullptr);
+  HwcLayer layer = CompositorTestUtils::CreateLayer(nullptr);
   ON_CALL(display, GetOrderLayersByZPos())
       .WillByDefault(Return(std::vector<const HwcLayer*>{&layer}));
 
@@ -891,7 +891,7 @@ TEST_F(SdmCompositionPlannerTest,
   constexpr IRect kFirstDamageRect{10, 20, 300, 400};
   constexpr IRect kSecondDamageRect{500, 600, 900, 1000};
 
-  HwcLayer layer(nullptr);
+  HwcLayer layer = CompositorTestUtils::CreateLayer(nullptr);
   ON_CALL(display, GetOrderLayersByZPos())
       .WillByDefault(Return(std::vector<const HwcLayer*>{&layer}));
 

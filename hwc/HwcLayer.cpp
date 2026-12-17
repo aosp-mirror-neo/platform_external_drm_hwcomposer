@@ -26,8 +26,8 @@
 
 namespace android::drm_hwcomposer {
 
-HwcLayer::HwcLayer(ICompositorDisplay* parent_display)
-    : parent_(parent_display) {
+HwcLayer::HwcLayer(ICompositorDisplay* parent_display, ILayerId id)
+    : parent_(parent_display), id_(id) {
 }
 
 void HwcLayer::SetLayerProperties(const LayerProperties& layer_properties) {

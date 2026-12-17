@@ -365,10 +365,6 @@ class EarlyBootAnimationTest : public ::testing::Test {
     return anim_->ValidateAndPresentFrame(back_idx, frame_count);
   }
 
-  static constexpr ILayerId GetEarlyAnimLayerId() {
-    return EarlyBootAnimation::kEarlyAnimLayerId;
-  }
-
   void SetStateRunning() {
     anim_->state_ = EarlyBootAnimation::AnimationState::kRunning;
   }
@@ -1057,25 +1053,25 @@ TEST_F(EarlyBootAnimationTest, FreeBuffersOnlyDestroysOwnedEarlyAnimLayer) {
   RecreateAnim(display);
 
   constexpr ILayerId kFirstClientLayerId = 1;
-  EXPECT_EQ(GetEarlyAnimLayerId(), std::numeric_limits<ILayerId>::max());
-  EXPECT_NE(GetEarlyAnimLayerId(), kFirstClientLayerId);
+  EXPECT_EQ(kEarlyAnimLayerId, std::numeric_limits<ILayerId>::max());
+  EXPECT_NE(kEarlyAnimLayerId, kFirstClientLayerId);
 
   ASSERT_TRUE(display->CreateLayer(kFirstClientLayerId));
-  ASSERT_TRUE(display->CreateLayer(GetEarlyAnimLayerId()));
+  ASSERT_TRUE(display->CreateLayer(kEarlyAnimLayerId));
 
   // When EarlyBootAnimation did not create kEarlyAnimLayerId itself,
   // FreeBuffers() must leave existing layers untouched.
   SetAnimLayerCreated(false);
   TriggerFreeBuffers();
   EXPECT_NE(display->get_layer(kFirstClientLayerId), nullptr);
-  EXPECT_NE(display->get_layer(GetEarlyAnimLayerId()), nullptr);
+  EXPECT_NE(display->get_layer(kEarlyAnimLayerId), nullptr);
 
   // When EarlyBootAnimation created kEarlyAnimLayerId, FreeBuffers() destroys
   // only kEarlyAnimLayerId and preserves client layers.
   SetAnimLayerCreated(true);
   TriggerFreeBuffers();
   EXPECT_NE(display->get_layer(kFirstClientLayerId), nullptr);
-  EXPECT_EQ(display->get_layer(GetEarlyAnimLayerId()), nullptr);
+  EXPECT_EQ(display->get_layer(kEarlyAnimLayerId), nullptr);
 }
 
 TEST_F(EarlyBootAnimationTest,
@@ -1132,9 +1128,9 @@ TEST_F(
 
   // Simulate the kEarlyAnimLayerId layer created for staged composition (SDM /
   // Gralloc path) while leaving display->GetClientLayer() unpopulated.
-  ASSERT_TRUE(display->CreateLayer(GetEarlyAnimLayerId()));
+  ASSERT_TRUE(display->CreateLayer(kEarlyAnimLayerId));
   SetAnimLayerCreated(true);
-  HwcLayer* anim_layer = display->get_layer(GetEarlyAnimLayerId());
+  HwcLayer* anim_layer = display->get_layer(kEarlyAnimLayerId);
   ASSERT_NE(anim_layer, nullptr);
   anim_layer->SetLayerProperties({
       .blend_mode = BufferBlendMode::kNone,
@@ -1354,9 +1350,9 @@ TEST_F(EarlyBootAnimationTest,
   ASSERT_TRUE(
       TriggerAllocateBuffers(DRM_FORMAT_ARGB8888, display->GetCurrentConfig()));
 
-  ASSERT_TRUE(display->CreateLayer(GetEarlyAnimLayerId()));
+  ASSERT_TRUE(display->CreateLayer(kEarlyAnimLayerId));
   SetAnimLayerCreated(true);
-  HwcLayer* anim_layer = display->get_layer(GetEarlyAnimLayerId());
+  HwcLayer* anim_layer = display->get_layer(kEarlyAnimLayerId);
   ASSERT_NE(anim_layer, nullptr);
   anim_layer->SetLayerProperties({
       .blend_mode = BufferBlendMode::kNone,
@@ -1572,9 +1568,9 @@ TEST_F(EarlyBootAnimationTest,
   ASSERT_TRUE(
       TriggerAllocateBuffers(DRM_FORMAT_ARGB8888, display->GetCurrentConfig()));
 
-  ASSERT_TRUE(display->CreateLayer(GetEarlyAnimLayerId()));
+  ASSERT_TRUE(display->CreateLayer(kEarlyAnimLayerId));
   SetAnimLayerCreated(true);
-  HwcLayer* anim_layer = display->get_layer(GetEarlyAnimLayerId());
+  HwcLayer* anim_layer = display->get_layer(kEarlyAnimLayerId);
   ASSERT_NE(anim_layer, nullptr);
   anim_layer->SetLayerProperties({
       .blend_mode = BufferBlendMode::kNone,
@@ -1691,13 +1687,13 @@ TEST_F(EarlyBootAnimationTest,
 
   // Exercise concurrent GetMutableDisplay() mutations (the ComposerClient lock
   // pattern) while playback locks GetMainLock() followed by displays_mutex_.
-  constexpr ILayerId kClientLayerId = 1;
+  constexpr ILayerId kFirstClientLayerId = 1;
   std::thread binder_mutator([&]() {
     for (int i = 0; i < 10; ++i) {
       auto locked = GetStubHwc().GetMutableDisplay(kPrimaryDisplay);
       if (locked) {
-        (void)locked->Get().CreateLayer(kClientLayerId);
-        (void)locked->Get().DestroyLayer(kClientLayerId);
+        (void)locked->Get().CreateLayer(kFirstClientLayerId);
+        (void)locked->Get().DestroyLayer(kFirstClientLayerId);
       }
     }
   });

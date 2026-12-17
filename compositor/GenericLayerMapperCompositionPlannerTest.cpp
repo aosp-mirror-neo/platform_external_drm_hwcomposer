@@ -412,7 +412,8 @@ TEST(GenericLayerMapperCompositionPlannerTest,
               /*enable_client_target_hole_punch*/ true);
   MockCompositorDisplay mock_display;
 
-  HwcLayer scaled_underlay_candidate(&mock_display);
+  HwcLayer scaled_underlay_candidate = CompositorTestUtils::CreateLayer(
+      &mock_display);
   {
     uint32_t width = 1920;
     uint32_t height = 1080;

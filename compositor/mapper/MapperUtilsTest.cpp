@@ -61,7 +61,7 @@ HwcLayer CreateBufferLayer(
 
 HwcLayer CreateSolidColorLayer(ICompositorDisplay* display, float solid_alpha,
                                float layer_alpha = kAlphaOpaque) {
-  HwcLayer layer(display);
+  HwcLayer layer = CompositorTestUtils::CreateLayer(display);
   layer.SetLayerProperties({
       .composition_type = CompositionType::kSolidColor,
       .display_frame = DstRectInfo{.i_rect = kTestRect},
@@ -78,7 +78,7 @@ HwcLayer CreateSolidColorLayer(ICompositorDisplay* display, float solid_alpha,
 
 TEST(MapperUtilsTest, IsOpaqueEmptyLayerIsFalse) {
   MockCompositorDisplay mock_display;
-  HwcLayer layer(&mock_display);
+  HwcLayer layer = CompositorTestUtils::CreateLayer(&mock_display);
 
   EXPECT_FALSE(IsOpaque(&layer));
 
