@@ -170,8 +170,7 @@ class MockSdmDrawCycleIntf : public sdm::SDMDisplayDrawCycleIntf {
                std::shared_ptr<sdm::Fence> acquire_fence, int32_t dataspace,
                sdm::SDMRegion damage, uint32_t version),
               (override));
-  MOCK_METHOD(sdm::DisplayError, WaitForDrawCycleToComplete, (uint64_t disp_id),
-              (override));
+  MOCK_METHOD(void, WaitForDrawCycleToComplete, (uint64_t disp_id), (override));
   MOCK_METHOD(sdm::DisplayError, LayerStackUpdated, (uint64_t disp_id),
               (override));
   MOCK_METHOD(sdm::DisplayError, CommitOrPrepare,

@@ -38,7 +38,7 @@ class SDMDisplayDrawCycleIntf {
                                        std::shared_ptr<Fence> acquire_fence,
                                        int32_t dataspace, SDMRegion damage,
                                        uint32_t version) = 0;
-  virtual DisplayError WaitForDrawCycleToComplete(uint64_t disp_id) = 0;
+  virtual void WaitForDrawCycleToComplete(uint64_t disp_id) = 0;
   virtual DisplayError LayerStackUpdated(uint64_t disp_id) = 0;
   virtual DisplayError CommitOrPrepare(uint64_t disp_id, bool validate_only,
                                        std::shared_ptr<Fence> *out_retire_fence,
